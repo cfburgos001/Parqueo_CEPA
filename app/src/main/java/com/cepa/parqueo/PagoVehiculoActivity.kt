@@ -9,6 +9,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import android.text.InputType
+import android.widget.EditText
+import com.cepa.parqueo.database.DescuentoRepository
+import com.cepa.parqueo.database.DescuentoResult
+import com.cepa.parqueo.database.PagoTarjetaRecargableResult
+import com.cepa.parqueo.database.TarjetaRecargableRepository
+import com.cepa.parqueo.database.TipoDescuento
+import com.cepa.parqueo.database.TiposDescuentoResult
 import com.cepa.parqueo.database.VehiculoDB
 import com.cepa.parqueo.database.VehiculoRepository
 import com.cepa.parqueo.databinding.ActivityPagoVehiculoBinding
@@ -26,6 +34,8 @@ class PagoVehiculoActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPagoVehiculoBinding
     private lateinit var vehiculoRepository: VehiculoRepository
+    private lateinit var descuentoRepository: DescuentoRepository
+    private lateinit var tarjetaRepository: TarjetaRecargableRepository
 
     private lateinit var vehiculo: VehiculoDB
     private var montoCalculado: Double = 0.0
@@ -36,7 +46,15 @@ class PagoVehiculoActivity : AppCompatActivity() {
     private var operationType: Int = 1  // 1=Efectivo (default), 2=Tarjeta
     private var esUsuarioCaja: Boolean = false
     private var nombreOperador: String = ""
+    private var idOperador: Int = 0
     private var idDispositivo: String = ""
+    private var esTarjetaTR: Boolean = false
+
+    // Descuentos
+    private var userType: UserType = UserType.OPERADOR
+    private var yaPago: Boolean = false
+    private var descuentoAplicado: String = "0"
+    private var tiposDescuentoCache: List<TipoDescuento>? = null
 
     companion object {
         private const val TAG = "PagoVehiculo"
@@ -49,6 +67,8 @@ class PagoVehiculoActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         vehiculoRepository = VehiculoRepository(this)
+        descuentoRepository = DescuentoRepository(this)
+        tarjetaRepository = TarjetaRecargableRepository(this)
 
         cargarDatosSesion()
         cargarDatosIntent()
@@ -59,6 +79,10 @@ class PagoVehiculoActivity : AppCompatActivity() {
     private fun cargarDatosSesion() {
         val sharedPref = getSharedPreferences("ParkingSession", MODE_PRIVATE)
         nombreOperador = sharedPref.getString("nombre_completo", "Operador") ?: "Operador"
+        idOperador = sharedPref.getInt("id_operador", 0)
+        userType = runCatching {
+            UserType.valueOf(sharedPref.getString("userType", null) ?: "OPERADOR")
+        }.getOrDefault(UserType.OPERADOR)
 
         val devicePref = getSharedPreferences("DeviceConfig", MODE_PRIVATE)
         idDispositivo = devicePref.getString("device_id", "POS-001") ?: "POS-001"
@@ -100,6 +124,10 @@ class PagoVehiculoActivity : AppCompatActivity() {
         binding.btnProcesarPago.setOnClickListener {
             procesarPago()
         }
+
+        binding.btnDescuento.setOnClickListener {
+            mostrarDialogoDescuento()
+        }
     }
 
     private fun cargarCalculoMonto() {
@@ -115,10 +143,15 @@ class PagoVehiculoActivity : AppCompatActivity() {
                     tiempoTotalMinutos = calculo.tiempoTotalMinutos
                     tiempoCobrableMinutos = calculo.tiempoCobrableMinutos
                     estadoCobro = calculo.estadoCobro
+                    yaPago = calculo.yaPago
+                    descuentoAplicado = calculo.descuento
+                    esTarjetaTR = calculo.esTarjetaTR()
 
                     strRateKey = obtenerStrRateKey()
 
                     mostrarInformacion(calculo)
+                    actualizarSeccionDescuento(calculo)
+                    actualizarInfoTarjeta(calculo)
 
                     binding.progressBar.visibility = View.GONE
                     binding.btnProcesarPago.isEnabled = true
@@ -174,6 +207,185 @@ class PagoVehiculoActivity : AppCompatActivity() {
         }
 
         mostrarEstadoCobro(calculo)
+    }
+
+    /**
+     * Muestra/oculta la línea de descuento y el botón según rol y estado.
+     * Solo CAJA/ADMINISTRADOR ven el botón, y solo si el ticket no ha pagado.
+     */
+    private fun actualizarSeccionDescuento(calculo: com.cepa.parqueo.database.CalculoMonto) {
+        if (calculo.tieneDescuento()) {
+            val detalle = when (calculo.tipoDescuento) {
+                "PORCENTAJE" -> "${calculo.valorDescuento.toInt()}%"
+                "TIEMPO" -> "-${calculo.valorDescuento.toInt()} min"
+                else -> ""
+            }
+            val antes = calculo.montoSinDescuento?.let {
+                " (antes: ${String.format("$%.2f", it)})"
+            } ?: ""
+            binding.tvDescuento.text = "🎟 Descuento ${calculo.descuento} $detalle$antes"
+            binding.tvDescuento.visibility = View.VISIBLE
+        } else {
+            binding.tvDescuento.visibility = View.GONE
+        }
+
+        // Botón visible solo para CAJA/ADMIN y mientras el ticket no tenga pago
+        val puedeDescuento = userType.canApplyDiscount() && !yaPago
+        binding.btnDescuento.visibility = if (puedeDescuento) View.VISIBLE else View.GONE
+        binding.btnDescuento.text = if (calculo.tieneDescuento()) {
+            "Cambiar Descuento"
+        } else {
+            "Aplicar Descuento"
+        }
+    }
+
+    /**
+     * Línea informativa para tickets de tarjeta recargable (placa = código):
+     * saldo actual, cuánto se debita y cuánto se cobra en caja.
+     * El débito real lo hace IOT_sp_RegistrarPagoDesdeApp internamente.
+     */
+    private fun actualizarInfoTarjeta(calculo: com.cepa.parqueo.database.CalculoMonto) {
+        if (!calculo.esTarjetaTR()) {
+            binding.tvTarjetaInfo.visibility = View.GONE
+            return
+        }
+
+        val saldo = calculo.saldoTarjeta?.let { String.format("$%.2f", it) } ?: "-"
+        val debito = calculo.montoDebitar?.let { String.format("$%.2f", it) } ?: "-"
+        val caja = calculo.montoEnCaja?.let { String.format("$%.2f", it) } ?: "-"
+        val sinFondos = calculo.fondosSuficientes == false
+
+        binding.tvTarjetaInfo.text = buildString {
+            append("🪪 Tarjeta recargable · saldo $saldo · débito $debito · en caja $caja")
+            if (sinFondos && !calculo.mensajeTarjeta.isNullOrBlank()) {
+                append("\n⚠ ${calculo.mensajeTarjeta}")
+            }
+        }
+        binding.tvTarjetaInfo.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (sinFondos) android.R.color.holo_red_light else R.color.brand_primary_light
+            )
+        )
+        binding.tvTarjetaInfo.visibility = View.VISIBLE
+    }
+
+    /**
+     * Diálogo con el catálogo de descuentos activos + opción de quitar el actual.
+     */
+    private fun mostrarDialogoDescuento() {
+        binding.btnDescuento.isEnabled = false
+
+        lifecycleScope.launch {
+            val tipos = tiposDescuentoCache ?: run {
+                when (val result = descuentoRepository.listarTiposDescuentos()) {
+                    is TiposDescuentoResult.Success -> result.tipos.also { tiposDescuentoCache = it }
+                    is TiposDescuentoResult.Error -> {
+                        Toast.makeText(
+                            this@PagoVehiculoActivity,
+                            "Error al cargar descuentos: ${result.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        binding.btnDescuento.isEnabled = true
+                        return@launch
+                    }
+                }
+            }
+
+            binding.btnDescuento.isEnabled = true
+
+            if (tipos.isEmpty()) {
+                Toast.makeText(
+                    this@PagoVehiculoActivity,
+                    "No hay descuentos configurados",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+
+            val opciones = tipos.map { it.etiqueta() }.toMutableList()
+            if (descuentoAplicado != "0") {
+                opciones.add("✖ Quitar descuento ($descuentoAplicado)")
+            }
+
+            AlertDialog.Builder(this@PagoVehiculoActivity)
+                .setTitle("Descuento para ${vehiculo.placa}")
+                .setItems(opciones.toTypedArray()) { _, which ->
+                    if (which < tipos.size) {
+                        aplicarDescuentoSeleccionado(tipos[which])
+                    } else {
+                        quitarDescuentoActual()
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+    }
+
+    private fun aplicarDescuentoSeleccionado(tipo: TipoDescuento) {
+        binding.btnDescuento.isEnabled = false
+        binding.progressBar.visibility = View.VISIBLE
+
+        lifecycleScope.launch {
+            when (val result = descuentoRepository.aplicarDescuento(
+                placa = vehiculo.placa,
+                codigo = tipo.codigo,
+                nombreOperador = nombreOperador,
+                idDispositivo = idDispositivo
+            )) {
+                is DescuentoResult.Success -> {
+                    Toast.makeText(
+                        this@PagoVehiculoActivity,
+                        "✓ ${result.message}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    // Recalcular monto con el descuento ya aplicado
+                    cargarCalculoMonto()
+                }
+                is DescuentoResult.Error -> {
+                    Toast.makeText(
+                        this@PagoVehiculoActivity,
+                        "✗ ${result.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
+            binding.btnDescuento.isEnabled = true
+            binding.progressBar.visibility = View.GONE
+        }
+    }
+
+    private fun quitarDescuentoActual() {
+        binding.btnDescuento.isEnabled = false
+        binding.progressBar.visibility = View.VISIBLE
+
+        lifecycleScope.launch {
+            when (val result = descuentoRepository.quitarDescuento(
+                placa = vehiculo.placa,
+                nombreOperador = nombreOperador,
+                idDispositivo = idDispositivo
+            )) {
+                is DescuentoResult.Success -> {
+                    Toast.makeText(
+                        this@PagoVehiculoActivity,
+                        "✓ ${result.message}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    cargarCalculoMonto()
+                }
+                is DescuentoResult.Error -> {
+                    Toast.makeText(
+                        this@PagoVehiculoActivity,
+                        "✗ ${result.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
+            binding.btnDescuento.isEnabled = true
+            binding.progressBar.visibility = View.GONE
+        }
     }
 
     private fun mostrarEstadoCobro(calculo: com.cepa.parqueo.database.CalculoMonto) {
@@ -248,14 +460,24 @@ class PagoVehiculoActivity : AppCompatActivity() {
     }
 
     private fun mostrarSelectorMetodoPago() {
-        val opciones = arrayOf(
+        val opciones = mutableListOf(
             "💵 Efectivo (Cash)",
             "💳 Tarjeta de Crédito"
         )
+        // "Tarjeta Recargable" solo para tickets normales: en tickets TR el
+        // débito del saldo ya ocurre dentro del flujo de pago normal.
+        val idxTarjeta = if (!esTarjetaTR) {
+            opciones.add("🪪 Tarjeta Recargable (saldo)")
+            opciones.size - 1
+        } else -1
 
         AlertDialog.Builder(this)
             .setTitle("Seleccionar Método de Pago")
-            .setItems(opciones) { _, which ->
+            .setItems(opciones.toTypedArray()) { _, which ->
+                if (which == idxTarjeta) {
+                    mostrarDialogoTarjetaRecargable()
+                    return@setItems
+                }
                 operationType = when (which) {
                     0 -> 1
                     1 -> 2
@@ -265,6 +487,118 @@ class PagoVehiculoActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    /**
+     * Pide el código de la tarjeta recargable para pagar el ticket completo
+     * con su saldo (débito TODO-o-NADA vía IOT_sp_PagarConTarjetaRecargable).
+     */
+    private fun mostrarDialogoTarjetaRecargable() {
+        val pad = (18 * resources.displayMetrics.density).toInt()
+        val input = EditText(this).apply {
+            hint = "Código de tarjeta (ej: TR-001)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Pago con Tarjeta Recargable")
+            .setMessage(
+                "Se debitará ${String.format("$%.2f", montoCalculado)} del saldo de la tarjeta.\n\n" +
+                        "La tarjeta debe cubrir el total; si no alcanza, cobra en otro método o recárgala en el portal."
+            )
+            .setView(input)
+            .setPositiveButton("Continuar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+
+        dialog.show()
+        // Se valida el código vacío sin cerrar el diálogo
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val codigo = input.text.toString().trim().uppercase()
+            if (codigo.isEmpty()) {
+                input.error = "Ingresa el código de la tarjeta"
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            mostrarConfirmacionPagoTarjeta(codigo)
+        }
+    }
+
+    private fun mostrarConfirmacionPagoTarjeta(codigoTarjeta: String) {
+        val mensaje = buildString {
+            append("¿Confirmar pago de ${String.format("$%.2f", montoCalculado)} con tarjeta recargable?\n\n")
+            append("Placa: ${vehiculo.placa}\n")
+            append("Tiempo cobrable: ${tiempoCobrableMinutos} minutos\n")
+            append("Tarjeta: $codigoTarjeta\n")
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Confirmar Pago")
+            .setMessage(mensaje)
+            .setPositiveButton("Debitar y Pagar") { _, _ ->
+                ejecutarPagoTarjetaRecargable(codigoTarjeta)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /**
+     * Registra el pago debitando el saldo de la tarjeta recargable — SÍ imprime ticket.
+     */
+    private fun ejecutarPagoTarjetaRecargable(codigoTarjeta: String) {
+        binding.btnProcesarPago.isEnabled = false
+        binding.btnCancelar.isEnabled = false
+        binding.progressBar.visibility = View.VISIBLE
+
+        lifecycleScope.launch {
+            val devicePref = getSharedPreferences("DeviceConfig", MODE_PRIVATE)
+            val idNumerico = devicePref.getInt("id_numerico", 3)
+
+            val result = tarjetaRepository.pagarConTarjetaRecargable(
+                placa = vehiculo.placa,
+                codigoTarjeta = codigoTarjeta,
+                idPayDevice = idNumerico,
+                idOperador = idOperador
+            )
+
+            binding.progressBar.visibility = View.GONE
+
+            when (result) {
+                is PagoTarjetaRecargableResult.Success -> {
+                    val saldoTxt = result.saldoRestante?.let {
+                        "\nSaldo restante: ${String.format("$%.2f", it)}"
+                    } ?: ""
+
+                    Toast.makeText(
+                        this@PagoVehiculoActivity,
+                        "✓ ${result.mensaje}$saldoTxt",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                    Log.d(TAG, "Pago con tarjeta $codigoTarjeta - ID: ${result.idVehiculo}, Monto: ${result.montoCobrado}")
+
+                    //  IMPRIMIR TICKET - pago real
+                    imprimirTicketPago(result.montoCobrado, "Tarjeta Recargable $codigoTarjeta")
+
+                    if (esUsuarioCaja) {
+                        finalizarParaCaja()
+                    } else {
+                        irAConfirmacionSalida()
+                    }
+                }
+                is PagoTarjetaRecargableResult.Error -> {
+                    Toast.makeText(
+                        this@PagoVehiculoActivity,
+                        "✗ ${result.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                    binding.btnProcesarPago.isEnabled = true
+                    binding.btnCancelar.isEnabled = true
+                }
+            }
+        }
     }
 
     private fun mostrarConfirmacionPago() {

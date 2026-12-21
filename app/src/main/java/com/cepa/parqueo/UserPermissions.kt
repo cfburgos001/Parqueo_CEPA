@@ -29,3 +29,18 @@ fun UserType.canOpenGate(): Boolean {
 fun UserType.isCaja(): Boolean {
     return this == UserType.CAJA
 }
+
+/**
+ * Solo CAJA y ADMINISTRADOR pueden aplicar/quitar descuentos a tickets
+ */
+fun UserType.canApplyDiscount(): Boolean {
+    return this == UserType.CAJA || this == UserType.ADMINISTRADOR
+}
+
+/**
+ * Solo CAJA y ADMINISTRADOR pueden recargar tarjetas recargables
+ * (es un cobro de dinero, mismo criterio que los descuentos)
+ */
+fun UserType.canRechargeCard(): Boolean {
+    return this == UserType.CAJA || this == UserType.ADMINISTRADOR
+}

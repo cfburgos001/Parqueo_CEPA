@@ -108,6 +108,8 @@ abstract class DrawerActivity : AppCompatActivity() {
             userType.canAccessMaintenance()
         navigationView.menu.findItem(R.id.nav_ingreso)?.isVisible =
             userType.canAccessEntry()
+        navigationView.menu.findItem(R.id.nav_recarga_tarjeta)?.isVisible =
+            userType.canRechargeCard()
     }
 
     /** Navegación por defecto. Una pantalla puede sobreescribirla para casos especiales. */
@@ -121,6 +123,7 @@ abstract class DrawerActivity : AppCompatActivity() {
             R.id.nav_ingreso -> IngresoVehiculoActivity::class.java
             R.id.nav_salida -> SalidaVehiculoActivity::class.java
             R.id.nav_apertura_cierre -> AperturaCierreActivity::class.java
+            R.id.nav_recarga_tarjeta -> RecargaTarjetaActivity::class.java
             R.id.nav_reimpresion -> ReimpresionActivity::class.java
             R.id.nav_ticket_perdido -> TicketPerdidoActivity::class.java
             R.id.nav_mantenimiento -> MantenimientoActivity::class.java

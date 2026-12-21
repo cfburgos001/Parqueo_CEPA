@@ -3,15 +3,22 @@ package com.cepa.parqueo
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
+import androidx.lifecycle.lifecycleScope
+import com.cepa.parqueo.database.EspaciosResult
+import com.cepa.parqueo.database.VehiculoRepository
 import com.cepa.parqueo.databinding.ActivityHomeBinding
+import kotlinx.coroutines.launch
 
 class HomeActivity : DrawerActivity() {
 
     private lateinit var binding: ActivityHomeBinding
     private lateinit var username: String
     private lateinit var currentUserType: UserType
+    private lateinit var vehiculoRepository: VehiculoRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,8 +31,17 @@ class HomeActivity : DrawerActivity() {
         setContentViewWithDrawer(binding.root, R.id.nav_dashboard)
         supportActionBar?.subtitle = com.cepa.parqueo.database.SiteConfigCache.nombreComercial()
 
+        vehiculoRepository = VehiculoRepository(this)
+
         setupUI()
         applyPermissions()
+        cargarEspacios()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Al volver de ingreso/salida/pago el conteo pudo cambiar
+        cargarEspacios()
     }
 
     private fun setupUI() {
@@ -74,6 +90,55 @@ class HomeActivity : DrawerActivity() {
         binding.btnTicketPerdido.setOnClickListener {
             startActivity(Intent(this, TicketPerdidoActivity::class.java))
         }
+
+        // Recargar Tarjeta — CAJA/ADMINISTRADOR (cobro de dinero)
+        binding.btnRecargaTarjeta.setOnClickListener {
+            if (currentUserType.canRechargeCard()) {
+                startActivity(Intent(this, RecargaTarjetaActivity::class.java))
+            } else {
+                showNoPermissionDialog()
+            }
+        }
+
+        // Tap en la card refresca la ocupación manualmente
+        binding.cardEspacios.setOnClickListener {
+            cargarEspacios()
+        }
+    }
+
+    /**
+     * Ocupa la card "Espacios disponibles" del dashboard con el SP
+     * IOT_sp_ObtenerEspaciosDisponibles. Si el sitio no tiene el SP,
+     * la card queda oculta sin romper la pantalla.
+     */
+    private fun cargarEspacios() {
+        lifecycleScope.launch {
+            when (val result = vehiculoRepository.obtenerEspaciosDisponibles()) {
+                is EspaciosResult.Success -> {
+                    val e = result.espacios
+                    binding.tvEspaciosNumero.text = e.espaciosDisponibles.toString()
+                    binding.tvEspaciosTotal.text = "de ${e.totalEspacios} espacios"
+                    binding.tvEspaciosDetalle.text =
+                        "${e.vehiculosDentro} vehículos dentro ahora"
+
+                    val (texto, color) = when (e.estadoCapacidad) {
+                        "LLENO" -> "LLENO" to R.color.status_danger
+                        "CASI_LLENO" -> "CASI LLENO" to R.color.status_warning
+                        else -> "DISPONIBLE" to R.color.status_success
+                    }
+                    binding.tvEspaciosEstado.text = texto
+                    binding.tvEspaciosEstado.backgroundTintList =
+                        ContextCompat.getColorStateList(this@HomeActivity, color)
+                    binding.tvEspaciosEstado.visibility = View.VISIBLE
+                }
+                is EspaciosResult.Error -> {
+                    binding.tvEspaciosNumero.text = "—"
+                    binding.tvEspaciosTotal.text = ""
+                    binding.tvEspaciosDetalle.text = "No se pudo cargar la ocupación"
+                    binding.tvEspaciosEstado.visibility = View.GONE
+                }
+            }
+        }
     }
 
     private fun applyPermissions() {
@@ -85,6 +150,11 @@ class HomeActivity : DrawerActivity() {
         //  Si es CAJA, ocultar botón de Ingreso
         if (!currentUserType.canAccessEntry()) {
             binding.btnIngresoVehiculo.visibility = View.GONE
+        }
+
+        // Recarga de tarjetas solo CAJA/ADMINISTRADOR
+        if (!currentUserType.canRechargeCard()) {
+            binding.btnRecargaTarjeta.visibility = View.GONE
         }
     }
 
@@ -99,6 +169,7 @@ class HomeActivity : DrawerActivity() {
             R.id.nav_ingreso -> binding.btnIngresoVehiculo.performClick()
             R.id.nav_salida -> binding.btnSalidaVehiculo.performClick()
             R.id.nav_apertura_cierre -> binding.btnAperturaCierre.performClick()
+            R.id.nav_recarga_tarjeta -> binding.btnRecargaTarjeta.performClick()
             R.id.nav_reimpresion -> binding.btnReimpresion.performClick()
             R.id.nav_ticket_perdido -> binding.btnTicketPerdido.performClick()
             R.id.nav_mantenimiento -> binding.btnMantenimiento.performClick()

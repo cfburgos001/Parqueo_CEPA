@@ -652,7 +652,30 @@ class VehiculoRepository(private val context: Context) {
                         precioPorHora = resultSet.getDouble("PrecioPorHora"),
                         precioMinimo = resultSet.getDouble("PrecioMinimo"),
                         yaPago = resultSet.getBoolean("YaPago"),
-                        estadoCobro = resultSet.getString("EstadoCobro")
+                        estadoCobro = resultSet.getString("EstadoCobro"),
+                        // Columnas de descuento (BD con módulo Descuentos).
+                        // Lectura tolerante: si el SP no las devuelve (BD vieja
+                        // sin el script), quedan en null/'0' y la app sigue igual.
+                        descuento = runCatching { resultSet.getString("Descuento") }.getOrNull() ?: "0",
+                        tipoDescuento = runCatching { resultSet.getString("TipoDescuento") }.getOrNull(),
+                        valorDescuento = runCatching { resultSet.getDouble("ValorDescuento") }.getOrNull() ?: 0.0,
+                        montoSinDescuento = runCatching { resultSet.getDouble("MontoSinDescuento") }.getOrNull(),
+                        // Columnas TR (solo presentes en tickets de tarjeta
+                        // recargable; en tickets normales vienen NULL)
+                        saldoTarjeta = runCatching {
+                            resultSet.getBigDecimal("SaldoTarjeta")?.toDouble()
+                        }.getOrNull(),
+                        montoDebitar = runCatching {
+                            resultSet.getBigDecimal("MontoDebitar")?.toDouble()
+                        }.getOrNull(),
+                        montoEnCaja = runCatching {
+                            resultSet.getBigDecimal("MontoEnCaja")?.toDouble()
+                        }.getOrNull(),
+                        fondosSuficientes = runCatching {
+                            if (resultSet.getObject("FondosSuficientes") == null) null
+                            else resultSet.getBoolean("FondosSuficientes")
+                        }.getOrNull(),
+                        mensajeTarjeta = runCatching { resultSet.getString("MensajeTarjeta") }.getOrNull()
                     )
 
                     resultSet.close()
@@ -672,6 +695,52 @@ class VehiculoRepository(private val context: Context) {
             } catch (e: Exception) {
                 Log.e(TAG, "Error al calcular monto", e)
                 CalculoMontoResult.Error("Error: ${e.message}")
+            } finally {
+                dbHelper.closeConnection(connection)
+            }
+        }
+    }
+
+    /**
+     * Espacios del parqueo: total configurado, vehículos dentro y
+     * disponibles, con el estado de capacidad calculado por el SP.
+     * SP: IOT_sp_ObtenerEspaciosDisponibles (sin parámetros).
+     */
+    suspend fun obtenerEspaciosDisponibles(): EspaciosResult {
+        return withContext(Dispatchers.IO) {
+            var connection: Connection? = null
+            try {
+                connection = dbHelper.getConnection()
+                    ?: return@withContext EspaciosResult.Error("No se pudo conectar a la base de datos")
+
+                val sql = "{CALL dbo.IOT_sp_ObtenerEspaciosDisponibles}"
+                val callableStatement = connection.prepareCall(sql)
+                val resultSet = callableStatement.executeQuery()
+
+                if (resultSet.next()) {
+                    val espacios = EspaciosInfo(
+                        totalEspacios = resultSet.getInt("TotalEspacios"),
+                        vehiculosDentro = resultSet.getInt("VehiculosDentro"),
+                        espaciosDisponibles = resultSet.getInt("EspaciosDisponibles"),
+                        estadoCapacidad = resultSet.getString("EstadoCapacidad") ?: ""
+                    )
+                    resultSet.close()
+                    callableStatement.close()
+
+                    Log.d(TAG, "✓ Espacios: ${espacios.espaciosDisponibles}/${espacios.totalEspacios} (${espacios.estadoCapacidad})")
+                    EspaciosResult.Success(espacios)
+                } else {
+                    resultSet.close()
+                    callableStatement.close()
+                    EspaciosResult.Error("No se pudo obtener la ocupación")
+                }
+
+            } catch (e: SQLException) {
+                Log.e(TAG, "Error SQL al obtener espacios", e)
+                EspaciosResult.Error("Error SQL: ${e.message}")
+            } catch (e: Exception) {
+                Log.e(TAG, "Error al obtener espacios", e)
+                EspaciosResult.Error("Error: ${e.message}")
             } finally {
                 dbHelper.closeConnection(connection)
             }
@@ -1122,8 +1191,26 @@ data class CalculoMonto(
     val precioPorHora: Double,
     val precioMinimo: Double,
     val yaPago: Boolean,
-    val estadoCobro: String
-)
+    val estadoCobro: String,
+    // Campos del módulo de descuentos (aditivos; default = sin descuento)
+    val descuento: String = "0",
+    val tipoDescuento: String? = null,
+    val valorDescuento: Double = 0.0,
+    val montoSinDescuento: Double? = null,
+    // Campos del módulo Tarjetas Recargables (aditivos; solo los llena
+    // el SP cuando el ticket es TR — placa = código de tarjeta)
+    val saldoTarjeta: Double? = null,
+    val montoDebitar: Double? = null,
+    val montoEnCaja: Double? = null,
+    val fondosSuficientes: Boolean? = null,
+    val mensajeTarjeta: String? = null
+) {
+    /** true si el ticket tiene un código de descuento aplicado */
+    fun tieneDescuento(): Boolean = !descuento.isNullOrBlank() && descuento != "0"
+
+    /** true si el ticket es de tarjeta recargable (el SP devuelve SaldoTarjeta) */
+    fun esTarjetaTR(): Boolean = saldoTarjeta != null
+}
 
 data class Tarifa(
     val precio1Hora: Double = 1.25,
@@ -1205,6 +1292,18 @@ sealed class VehiculoResult {
 sealed class TarifaResult {
     data class Success(val tarifa: Tarifa) : TarifaResult()
     data class Error(val message: String) : TarifaResult()
+}
+
+data class EspaciosInfo(
+    val totalEspacios: Int,
+    val vehiculosDentro: Int,
+    val espaciosDisponibles: Int,
+    val estadoCapacidad: String   // DISPONIBLE / CASI_LLENO / LLENO
+)
+
+sealed class EspaciosResult {
+    data class Success(val espacios: EspaciosInfo) : EspaciosResult()
+    data class Error(val message: String) : EspaciosResult()
 }
 
 sealed class ReingresoPorGraciaResult {

@@ -47,4 +47,5 @@
     <color name="action_reprint">#00897B</color>
     <color name="action_lost_ticket">#FF6F00</color>
     <color name="action_maintenance">#3949AB</color>
+    <color name="action_recharge">#00796B</color>
 </resources>
