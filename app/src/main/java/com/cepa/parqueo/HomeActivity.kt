@@ -36,6 +36,7 @@ class HomeActivity : DrawerActivity() {
         setupUI()
         applyPermissions()
         cargarEspacios()
+        sincronizarConfig()
     }
 
     override fun onResume() {
@@ -141,20 +142,37 @@ class HomeActivity : DrawerActivity() {
         }
     }
 
+    /**
+     * Visibilidad de cards = rol (IOT_PermisosApp) ∩ capacidad del
+     * dispositivo (IOT_Dispositivos). Mismo criterio que el drawer.
+     */
     private fun applyPermissions() {
-        // Ocultar Mantenimiento si no es ADMINISTRADOR
-        if (!currentUserType.canAccessMaintenance()) {
-            binding.btnMantenimiento.visibility = View.GONE
+        val dm = com.cepa.parqueo.database.DispositivoManager(this)
+        fun gate(btn: View, permisoRol: Boolean, permiteDispositivo: Boolean) {
+            btn.visibility = if (permisoRol && permiteDispositivo) View.VISIBLE else View.GONE
         }
+        gate(binding.btnIngresoVehiculo, currentUserType.canAccessEntry(),   dm.permiteEntrada())
+        gate(binding.btnSalidaVehiculo,  currentUserType.canAccessExit(),    dm.permiteSalida())
+        gate(binding.btnAperturaCierre,  currentUserType.canDoCortes(),      dm.permiteCortes())
+        gate(binding.btnReimpresion,     currentUserType.canReprint(),       dm.permiteReimpresion())
+        gate(binding.btnTicketPerdido,   currentUserType.canIssueLostTicket(), dm.permiteTicketPerdido())
+        gate(binding.btnRecargaTarjeta,  currentUserType.canRechargeCard(),  dm.permiteRecarga())
+        gate(binding.btnMantenimiento,   currentUserType.canAccessMaintenance(), true)
+    }
 
-        //  Si es CAJA, ocultar botón de Ingreso
-        if (!currentUserType.canAccessEntry()) {
-            binding.btnIngresoVehiculo.visibility = View.GONE
-        }
-
-        // Recarga de tarjetas solo CAJA/ADMINISTRADOR
-        if (!currentUserType.canRechargeCard()) {
-            binding.btnRecargaTarjeta.visibility = View.GONE
+    /**
+     * Sincroniza la config del dispositivo (flags + MAC impresora) y la
+     * matriz de permisos por rol desde la BD; al terminar re-aplica el
+     * gating por si el admin cambió algo. Defaults si el sitio no tiene
+     * los objetos nuevos — no molesta al operador.
+     */
+    private fun sincronizarConfig() {
+        lifecycleScope.launch {
+            val dm = com.cepa.parqueo.database.DispositivoManager(this@HomeActivity)
+            dm.sincronizarConfigDispositivo()
+            com.cepa.parqueo.database.PermisosManager.sincronizar(this@HomeActivity)
+            applyPermissions()
+            refreshRolePermissions()
         }
     }
 
@@ -206,6 +224,7 @@ class HomeActivity : DrawerActivity() {
         // Limpia el nombre/dirección del sitio en memoria — la próxima sesión
         // (posiblemente en otro sitio con el mismo APK) debe recargarlo.
         com.cepa.parqueo.database.SiteConfigCache.clear()
+        com.cepa.parqueo.database.PermisosManager.clear()
 
         val intent = Intent(this, LoginActivity::class.java)
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK

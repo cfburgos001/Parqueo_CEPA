@@ -1,46 +1,46 @@
 package com.cepa.parqueo
 
-/**
- * Funciones de extensión para verificar permisos de usuario
- */
-fun UserType.canAccessMaintenance(): Boolean {
-    return this == UserType.ADMINISTRADOR
-}
-
-fun UserType.canAccessEntry(): Boolean {
-    // CAJA no puede registrar entradas
-    return this != UserType.CAJA
-}
-
-fun UserType.canAccessExit(): Boolean {
-    return true // Todos pueden registrar salidas
-}
+import com.cepa.parqueo.database.PermisosManager
 
 /**
- * CAJA solo puede cobrar, no puede abrir la pluma
+ * Permisos por rol — delegan en PermisosManager (matriz IOT_PermisosApp
+ * sincronizada desde BD; si el sitio no la tiene, usa los defaults que
+ * antes estaban quemados aquí). Además el DrawerActivity combina cada
+ * permiso con las capacidades del dispositivo (DispositivoManager).
  */
-fun UserType.canOpenGate(): Boolean {
-    return this != UserType.CAJA
-}
+fun UserType.canAccessMaintenance(): Boolean =
+    PermisosManager.puede("MANTENIMIENTO", this)
+
+fun UserType.canAccessEntry(): Boolean =
+    PermisosManager.puede("ENTRADA", this)
+
+fun UserType.canAccessExit(): Boolean =
+    PermisosManager.puede("SALIDA", this)
+
+fun UserType.canOpenGate(): Boolean =
+    PermisosManager.puede("PLUMA", this)
+
+fun UserType.canApplyDiscount(): Boolean =
+    PermisosManager.puede("DESCUENTOS", this)
+
+fun UserType.canRechargeCard(): Boolean =
+    PermisosManager.puede("RECARGA", this)
+
+fun UserType.canReprint(): Boolean =
+    PermisosManager.puede("REIMPRESION", this)
+
+fun UserType.canIssueLostTicket(): Boolean =
+    PermisosManager.puede("TICKET_PERDIDO", this)
+
+fun UserType.canDoCortes(): Boolean =
+    PermisosManager.puede("CORTES", this)
+
+fun UserType.canCharge(): Boolean =
+    PermisosManager.puede("COBRO", this)
 
 /**
  * Verifica si el usuario es tipo CAJA
  */
 fun UserType.isCaja(): Boolean {
     return this == UserType.CAJA
-}
-
-/**
- * Solo CAJA y ADMINISTRADOR pueden aplicar/quitar descuentos a tickets
- */
-fun UserType.canApplyDiscount(): Boolean {
-    return this == UserType.CAJA || this == UserType.ADMINISTRADOR
-}
-
-/**
- * Solo CAJA y ADMINISTRADOR pueden recargar tarjetas recargables
- * (es un cobro de dinero, mismo criterio que los descuentos)
- */
-fun UserType.canRechargeCard(): Boolean {
-    return this == UserType.CAJA || this == UserType.ADMINISTRADOR
 }

@@ -57,6 +57,16 @@
                         app:cornerRadius="@dimen/radius_sm"/>
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPermisosRoles"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:text="🔐 Permisos por Rol"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        app:strokeColor="@color/brand_primary_light"
+                        app:cornerRadius="@dimen/radius_sm"/>
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnConfigLogsApertura"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

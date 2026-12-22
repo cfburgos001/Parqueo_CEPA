@@ -115,8 +115,29 @@ class MiActivity : DrawerActivity() {
 Para un permiso nuevo: agregar una extensión ahí y aplicarla en la UI
 (`applyRolePermissions` del drawer y/o visibilidad de botones).
 
-- **Descuentos:** visibles solo para `CAJA` y `ADMINISTRADOR`
-  (pendiente: `canApplyDiscount()`).
+- **Permisos dinámicos (implementado 2026-12-22):** permiso efectivo =
+  ROL (`IOT_PermisosApp`, matriz Acción×Rol) ∩ DISPOSITIVO
+  (`IOT_Dispositivos.Permite*` flags). `PermisosManager` cachea la matriz
+  (defaults = reglas viejas si el sitio no la tiene); `DispositivoManager`
+  cachea los flags (`permite*` + `obtenerMacImpresora`); ambos se
+  sincronizan en `HomeActivity` (`ObtenerDispositivo`/`ObtenerPermisosApp`)
+  y se limpian al logout. `UserPermissions` delega en la matriz;
+  `DrawerActivity`/`HomeActivity` gatean cada item/card con rol∩dispositivo;
+  `PagoVehiculoActivity` oculta "Procesar Pago" si no `permiteCobro()`.
+  `IOT_sp_ActualizarConfigDispositivo` persiste flags + MAC (params NULL
+  conservan; MAC '' = sin impresora → default). La matriz de roles se
+  edita desde el handheld: Mantenimiento → "Permisos por Rol"
+  (`dialog_permisos_roles.xml`, checkbox Operador/Caja por acción —
+  admin siempre habilitado) → `PermisosManager.actualizar` →
+  `IOT_sp_ActualizarPermisoApp`. Solo filas que cambiaron se guardan.
+- **Impresora térmica:** `PrinterConfig.mac(context)` lee la MAC del
+  dispositivo (prefs `DeviceConfig.mac_impresora`), luego
+  `mac_impresora_usada` (última impresora que imprimió bien —
+  `recordUsed()` la guardan los printers tras cada éxito), fallback
+  `DEFAULT_MAC`. Los printers la consultan — ya no hay MAC quemada.
+  Se edita en Mantenimiento → Configurar Dispositivo (campo + flags +
+  botón "Ver emparejadas" que lista `BluetoothAdapter.bondedDevices`
+  — requiere BLUETOOTH_CONNECT en runtime en Android 12+).
 
 ### Sesión
 

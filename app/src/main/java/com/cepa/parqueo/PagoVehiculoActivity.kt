@@ -85,7 +85,7 @@ class PagoVehiculoActivity : AppCompatActivity() {
         }.getOrDefault(UserType.OPERADOR)
 
         val devicePref = getSharedPreferences("DeviceConfig", MODE_PRIVATE)
-        idDispositivo = devicePref.getString("device_id", "POS-001") ?: "POS-001"
+        idDispositivo = devicePref.getString("id_dispositivo", null) ?: "POS-001"
     }
 
     private fun cargarDatosIntent() {
@@ -127,6 +127,19 @@ class PagoVehiculoActivity : AppCompatActivity() {
 
         binding.btnDescuento.setOnClickListener {
             mostrarDialogoDescuento()
+        }
+
+        // Cobro: rol (matriz) ∩ dispositivo (flag PermiteCobro).
+        // Sin permiso, el botón desaparece — las salidas sin cobro
+        // o por gracia se gestionan desde la pantalla de Salida.
+        val dm = com.cepa.parqueo.database.DispositivoManager(this)
+        if (!dm.permiteCobro() || !userType.canCharge()) {
+            binding.btnProcesarPago.visibility = View.GONE
+            Toast.makeText(
+                this,
+                "Este dispositivo/usuario no tiene permitido cobrar",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 

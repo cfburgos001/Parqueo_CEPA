@@ -16,14 +16,14 @@ import java.util.UUID
 @SuppressLint("MissingPermission")
 object PrinterManager {
 
-    private const val PRINTER_MAC = "66:11:22:33:44:55"
+    
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-    private fun getDevice(): BluetoothDevice? {
+    private fun getDevice(context: Context): BluetoothDevice? {
         return try {
             val adapter = BluetoothAdapter.getDefaultAdapter()
             if (adapter == null || !adapter.isEnabled) return null
-            adapter.getRemoteDevice(PRINTER_MAC)
+            adapter.getRemoteDevice(PrinterConfig.mac(context))
         } catch (e: Exception) {
             e.printStackTrace()
             null
@@ -34,7 +34,7 @@ object PrinterManager {
         val fallbackText = buildReceiptText(data)
 
         try {
-            val device = getDevice()
+            val device = getDevice(context)
             if (device == null) {
                 showFallback(context, fallbackText, "Impresora no encontrada")
                 return
@@ -62,6 +62,7 @@ object PrinterManager {
             sendEscPosPrint(outputStream, data)
             outputStream.flush()
             socket.close()
+            PrinterConfig.recordUsed(context, PrinterConfig.mac(context))
 
             Toast.makeText(context, "Ticket impreso", Toast.LENGTH_SHORT).show()
 
@@ -199,7 +200,7 @@ object PrinterManager {
     fun isPrinterPaired(context: Context): Boolean {
         return try {
             val adapter = BluetoothAdapter.getDefaultAdapter() ?: return false
-            adapter.bondedDevices.any { it.address == PRINTER_MAC }
+            adapter.bondedDevices.any { it.address == PrinterConfig.mac(context) }
         } catch (e: Exception) {
             false
         }
@@ -213,7 +214,7 @@ object PrinterManager {
         val fallbackText = buildTicketExtraviadoText(data)
 
         try {
-            val device = getDevice()
+            val device = getDevice(context)
             if (device == null) {
                 showFallback(context, fallbackText, "Impresora no encontrada")
                 return
@@ -241,6 +242,7 @@ object PrinterManager {
             sendEscPosPrintExtraviado(outputStream, data)
             outputStream.flush()
             socket.close()
+            PrinterConfig.recordUsed(context, PrinterConfig.mac(context))
 
             Toast.makeText(context, "Ticket extraviado impreso", Toast.LENGTH_SHORT).show()
 

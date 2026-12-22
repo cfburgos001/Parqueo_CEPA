@@ -102,14 +102,27 @@ abstract class DrawerActivity : AppCompatActivity() {
             session.getString("userType", "").orEmpty()
     }
 
-    /** Mantenimiento solo ADMINISTRADOR; Ingreso oculto para CAJA (UserPermissions.kt). */
+    /**
+     * Visibilidad de cada item = permiso del ROL (matriz IOT_PermisosApp,
+     * cacheada en PermisosManager) ∩ capacidad del DISPOSITIVO
+     * (flags de IOT_Dispositivos, cacheados en prefs por DispositivoManager).
+     * Defaults históricos si el sitio no sincronizó nada aún.
+     */
+    /** Re-aplica el gating del menú (tras sincronizar config desde BD). */
+    protected fun refreshRolePermissions() = applyRolePermissions()
+
     private fun applyRolePermissions() {
-        navigationView.menu.findItem(R.id.nav_mantenimiento)?.isVisible =
-            userType.canAccessMaintenance()
-        navigationView.menu.findItem(R.id.nav_ingreso)?.isVisible =
-            userType.canAccessEntry()
-        navigationView.menu.findItem(R.id.nav_recarga_tarjeta)?.isVisible =
-            userType.canRechargeCard()
+        val dm = com.cepa.parqueo.database.DispositivoManager(this)
+        fun visible(@IdRes id: Int, permisoRol: Boolean, permiteDispositivo: Boolean) {
+            navigationView.menu.findItem(id)?.isVisible = permisoRol && permiteDispositivo
+        }
+        visible(R.id.nav_ingreso,          userType.canAccessEntry(),     dm.permiteEntrada())
+        visible(R.id.nav_salida,           userType.canAccessExit(),      dm.permiteSalida())
+        visible(R.id.nav_apertura_cierre,  userType.canDoCortes(),        dm.permiteCortes())
+        visible(R.id.nav_recarga_tarjeta,  userType.canRechargeCard(),    dm.permiteRecarga())
+        visible(R.id.nav_reimpresion,      userType.canReprint(),         dm.permiteReimpresion())
+        visible(R.id.nav_ticket_perdido,   userType.canIssueLostTicket(), dm.permiteTicketPerdido())
+        visible(R.id.nav_mantenimiento,    userType.canAccessMaintenance(), true)
     }
 
     /** Navegación por defecto. Una pantalla puede sobreescribirla para casos especiales. */
@@ -151,6 +164,7 @@ abstract class DrawerActivity : AppCompatActivity() {
     private fun doLogout() {
         session.edit().clear().apply()
         com.cepa.parqueo.database.SiteConfigCache.clear()
+        com.cepa.parqueo.database.PermisosManager.clear()
         startActivity(
             Intent(this, LoginActivity::class.java)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

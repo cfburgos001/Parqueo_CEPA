@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -108,4 +112,81 @@
         android:layout_height="wrap_content"
         android:entries="@array/tipos_dispositivo"
         android:padding="12dp"/>
+
+    <!-- ⭐ MAC de la impresora térmica asignada -->
+    <com.google.android.material.textfield.TextInputLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="MAC Impresora (ej: 66:11:22:33:44:55)"
+        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+        android:layout_marginTop="12dp">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/etMacImpresora"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textCapCharacters"
+            android:maxLines="1"/>
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnBuscarImpresora"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="🔍 Ver emparejadas"
+        android:textSize="13sp"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_marginBottom="12dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Qué puede hacer este dispositivo en la app"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="#424242"
+        android:layout_marginBottom="8dp"/>
+
+    <CheckBox
+        android:id="@+id/cbPermiteEntrada"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Registrar entradas" />
+
+    <CheckBox
+        android:id="@+id/cbPermiteSalida"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Registrar salidas" />
+
+    <CheckBox
+        android:id="@+id/cbPermiteCobro"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Cobrar tickets" />
+
+    <CheckBox
+        android:id="@+id/cbPermiteRecarga"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Tarjetas recargables" />
+
+    <CheckBox
+        android:id="@+id/cbPermiteReimpresion"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Reimpresión" />
+
+    <CheckBox
+        android:id="@+id/cbPermiteTicketPerdido"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Ticket extraviado" />
+
+    <CheckBox
+        android:id="@+id/cbPermiteCortes"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Apertura / cierre de turno" />
 </LinearLayout>
+</ScrollView>

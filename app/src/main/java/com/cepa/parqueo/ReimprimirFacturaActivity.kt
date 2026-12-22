@@ -62,7 +62,7 @@ class ReimprimirFacturaActivity : AppCompatActivity() {
         nombreOperador = sharedPref.getString("nombre_completo", "Operador") ?: "Operador"
 
         val devicePref = getSharedPreferences("DeviceConfig", MODE_PRIVATE)
-        idDispositivo = devicePref.getString("device_id", "POS-001") ?: "POS-001"
+        idDispositivo = devicePref.getString("id_dispositivo", null) ?: "POS-001"
     }
 
     private fun buscarPorPlaca() {

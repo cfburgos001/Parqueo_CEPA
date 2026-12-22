@@ -18,16 +18,16 @@ import java.util.UUID
 @SuppressLint("MissingPermission")
 object PagoTicketPrinter {
 
-    private const val PRINTER_MAC = "66:11:22:33:44:55"
+    
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private fun String.utf8(): ByteArray = this.toByteArray(Charset.forName("UTF-8"))
 
-    private fun getDevice(): BluetoothDevice? {
+    private fun getDevice(context: Context): BluetoothDevice? {
         return try {
             val adapter = BluetoothAdapter.getDefaultAdapter()
             if (adapter == null || !adapter.isEnabled) return null
-            adapter.getRemoteDevice(PRINTER_MAC)
+            adapter.getRemoteDevice(PrinterConfig.mac(context))
         } catch (e: Exception) {
             e.printStackTrace()
             null
@@ -38,7 +38,7 @@ object PagoTicketPrinter {
         val fallbackText = buildTicketText(data)
 
         try {
-            val device = getDevice()
+            val device = getDevice(context)
             if (device == null) {
                 showFallback(context, fallbackText, "Impresora no encontrada")
                 return
@@ -66,6 +66,7 @@ object PagoTicketPrinter {
             sendEscPosPrint(outputStream, data)
             outputStream.flush()
             socket.close()
+            PrinterConfig.recordUsed(context, PrinterConfig.mac(context))
 
             Toast.makeText(context, "Ticket de pago impreso", Toast.LENGTH_SHORT).show()
 

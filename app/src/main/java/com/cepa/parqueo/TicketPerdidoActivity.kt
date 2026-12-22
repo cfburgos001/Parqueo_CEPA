@@ -54,7 +54,7 @@ class TicketPerdidoActivity : DrawerActivity() {
         idOperador = sharedPref.getInt("id_operador", 0)
 
         val devicePref = getSharedPreferences("DeviceConfig", MODE_PRIVATE)
-        idDispositivo = devicePref.getString("device_id", "POS-001") ?: "POS-001"
+        idDispositivo = devicePref.getString("id_dispositivo", null) ?: "POS-001"
     }
 
     private fun cargarPrecios() {

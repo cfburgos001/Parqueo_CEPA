@@ -54,6 +54,10 @@ class MantenimientoActivity : DrawerActivity() {
             startActivity(Intent(this, GestionUsuariosActivity::class.java))
         }
 
+        binding.btnPermisosRoles.setOnClickListener {
+            mostrarDialogoPermisosRoles()
+        }
+
         binding.btnGuardarTiempoGracia.setOnClickListener {
             guardarTiempoGracia()
         }
@@ -286,6 +290,31 @@ class MantenimientoActivity : DrawerActivity() {
         val etIdEntryDevice = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etIdEntryDevice)
         val etIdExitDevice = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etIdExitDevice)
         val spinnerTipo = dialogView.findViewById<android.widget.Spinner>(R.id.spinnerTipoDispositivo)
+        val etMacImpresora = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etMacImpresora)
+        val cbEntrada = dialogView.findViewById<android.widget.CheckBox>(R.id.cbPermiteEntrada)
+        val cbSalida = dialogView.findViewById<android.widget.CheckBox>(R.id.cbPermiteSalida)
+        val cbCobro = dialogView.findViewById<android.widget.CheckBox>(R.id.cbPermiteCobro)
+        val cbRecarga = dialogView.findViewById<android.widget.CheckBox>(R.id.cbPermiteRecarga)
+        val cbReimpresion = dialogView.findViewById<android.widget.CheckBox>(R.id.cbPermiteReimpresion)
+        val cbTicketPerdido = dialogView.findViewById<android.widget.CheckBox>(R.id.cbPermiteTicketPerdido)
+        val cbCortes = dialogView.findViewById<android.widget.CheckBox>(R.id.cbPermiteCortes)
+
+        dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnBuscarImpresora)
+            .setOnClickListener {
+                val emparejadas = obtenerImpresorasEmparejadas()
+                if (emparejadas.isEmpty()) {
+                    Toast.makeText(this, "No hay dispositivos Bluetooth emparejados", Toast.LENGTH_LONG).show()
+                } else {
+                    val nombres = emparejadas.map { it.first }.toTypedArray()
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Impresoras emparejadas")
+                        .setItems(nombres) { _, which ->
+                            etMacImpresora.setText(emparejadas[which].second)
+                        }
+                        .setNegativeButton("Cancelar", null)
+                        .show()
+                }
+            }
 
         lifecycleScope.launch {
             etIdDispositivo.setText(dispositivoManager.obtenerIdDispositivo())
@@ -299,6 +328,16 @@ class MantenimientoActivity : DrawerActivity() {
             val tipos = resources.getStringArray(R.array.tipos_dispositivo)
             val pos = tipos.indexOf(tipoActual)
             if (pos >= 0) spinnerTipo.setSelection(pos)
+
+            // MAC + capacidades actuales (prefs sincronizadas desde BD)
+            etMacImpresora.setText(dispositivoManager.obtenerMacImpresora() ?: "")
+            cbEntrada.isChecked = dispositivoManager.permiteEntrada()
+            cbSalida.isChecked = dispositivoManager.permiteSalida()
+            cbCobro.isChecked = dispositivoManager.permiteCobro()
+            cbRecarga.isChecked = dispositivoManager.permiteRecarga()
+            cbReimpresion.isChecked = dispositivoManager.permiteReimpresion()
+            cbTicketPerdido.isChecked = dispositivoManager.permiteTicketPerdido()
+            cbCortes.isChecked = dispositivoManager.permiteCortes()
         }
 
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
@@ -322,15 +361,36 @@ class MantenimientoActivity : DrawerActivity() {
                 val idEntry = if (idEntryStr.isEmpty()) 1 else idEntryStr.toIntOrNull() ?: run { Toast.makeText(this, "ID Entry inválido", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                 val idExit = if (idExitStr.isEmpty()) 2 else idExitStr.toIntOrNull() ?: run { Toast.makeText(this, "ID Exit inválido", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
 
+                val macImpresora = etMacImpresora.text.toString().trim().uppercase()
+
                 getSharedPreferences("DeviceConfig", MODE_PRIVATE).edit().apply {
                     putString("id_dispositivo", nuevoId); putInt("id_numerico", idNum)
                     putInt("id_entry_device", idEntry); putInt("id_exit_device", idExit)
-                    putString("tipo_dispositivo", tipo); apply()
+                    putString("tipo_dispositivo", tipo)
+                    putString("mac_impresora", macImpresora)
+                    putBoolean("permite_entrada", cbEntrada.isChecked)
+                    putBoolean("permite_salida", cbSalida.isChecked)
+                    putBoolean("permite_cobro", cbCobro.isChecked)
+                    putBoolean("permite_recarga", cbRecarga.isChecked)
+                    putBoolean("permite_reimpresion", cbReimpresion.isChecked)
+                    putBoolean("permite_ticket_perdido", cbTicketPerdido.isChecked)
+                    putBoolean("permite_cortes", cbCortes.isChecked)
+                    apply()
                 }
 
                 lifecycleScope.launch {
                     try {
                         dispositivoManager.registrarDispositivoEnBD(nuevoId, nombre, tipo, idNum, idEntry, idExit)
+                        dispositivoManager.guardarConfigDispositivoEnBD(
+                            macImpresora = macImpresora.ifBlank { null },
+                            permiteEntrada = cbEntrada.isChecked,
+                            permiteSalida = cbSalida.isChecked,
+                            permiteCobro = cbCobro.isChecked,
+                            permiteRecarga = cbRecarga.isChecked,
+                            permiteReimpresion = cbReimpresion.isChecked,
+                            permiteTicketPerdido = cbTicketPerdido.isChecked,
+                            permiteCortes = cbCortes.isChecked
+                        )
                         Toast.makeText(this@MantenimientoActivity,
                             "✓ Configuración guardada\nID: $nuevoId | Tipo: $tipo", Toast.LENGTH_LONG).show()
                     } catch (e: Exception) {
@@ -343,6 +403,125 @@ class MantenimientoActivity : DrawerActivity() {
             }
         }
         dialog.show()
+    }
+
+    /**
+     * Lista dispositivos Bluetooth emparejados: "Nombre\nMAC" → MAC.
+     * En Android 12+ requiere BLUETOOTH_CONNECT en runtime.
+     */
+    private fun obtenerImpresorasEmparejadas(): List<Pair<String, String>> {
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    this, android.Manifest.permission.BLUETOOTH_CONNECT
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                androidx.core.app.ActivityCompat.requestPermissions(
+                    this, arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 9001
+                )
+                return emptyList()
+            }
+            @android.annotation.SuppressLint("MissingPermission")
+            val bonded = android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.bondedDevices
+                ?: return emptyList()
+            bonded.sortedBy { it.name }.map { "${it.name}\n${it.address}" to it.address }
+        } catch (e: SecurityException) {
+            Toast.makeText(this, "Sin permiso Bluetooth", Toast.LENGTH_SHORT).show()
+            emptyList()
+        }
+    }
+
+    /**
+     * Editor de la matriz de permisos por rol (IOT_PermisosApp).
+     * Una fila por acción con checkboxes Operador/Caja (admin siempre todo).
+     * Guarda solo las filas que cambiaron vía IOT_sp_ActualizarPermisoApp.
+     */
+    private fun mostrarDialogoPermisosRoles() {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_permisos_roles, null)
+        val container = dialogView.findViewById<android.widget.LinearLayout>(R.id.containerPermisos)
+
+        // Asegura matriz fresca antes de editar
+        lifecycleScope.launch {
+            com.cepa.parqueo.database.PermisosManager.sincronizar(this@MantenimientoActivity)
+        }
+
+        data class Fila(
+            val accion: String,
+            val original: com.cepa.parqueo.database.PermisosManager.PermisoRol,
+            val cbOperador: android.widget.CheckBox,
+            val cbCaja: android.widget.CheckBox
+        )
+
+        val filas = mutableListOf<Fila>()
+
+        com.cepa.parqueo.database.PermisosManager.lista().forEach { permiso ->
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, 6, 0, 6)
+            }
+            val label = android.widget.TextView(this).apply {
+                text = "${permiso.descripcion}\n"
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+                textSize = 13f
+            }
+            val cbOp = android.widget.CheckBox(this).apply {
+                isChecked = permiso.permiteOperador
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    76, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { gravity = android.view.Gravity.CENTER }
+            }
+            val cbCj = android.widget.CheckBox(this).apply {
+                isChecked = permiso.permiteCaja
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    64, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { gravity = android.view.Gravity.CENTER }
+            }
+            row.addView(label); row.addView(cbOp); row.addView(cbCj)
+            container.addView(row)
+            filas.add(Fila(permiso.accion, permiso, cbOp, cbCj))
+        }
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Permisos por Rol")
+            .setView(dialogView)
+            .setPositiveButton("Guardar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                        .setOnClickListener {
+                            val cambios = filas.filter {
+                                it.cbOperador.isChecked != it.original.permiteOperador ||
+                                    it.cbCaja.isChecked != it.original.permiteCaja
+                            }
+                            if (cambios.isEmpty()) { dialog.dismiss(); return@setOnClickListener }
+
+                            lifecycleScope.launch {
+                                var ok = 0
+                                var fallos = 0
+                                cambios.forEach { fila ->
+                                    val exito = com.cepa.parqueo.database.PermisosManager.actualizar(
+                                        this@MantenimientoActivity, fila.accion,
+                                        fila.cbOperador.isChecked, fila.cbCaja.isChecked
+                                    )
+                                    if (exito) ok++ else fallos++
+                                }
+                                Toast.makeText(
+                                    this@MantenimientoActivity,
+                                    if (fallos == 0) "✓ $ok permisos actualizados"
+                                    else "⚠ $ok guardados, $fallos fallaron",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                dialog.dismiss()
+                            }
+                        }
+                }
+                dialog.show()
+            }
     }
 
     private fun loadServerConfig() {
