@@ -136,8 +136,12 @@ Para un permiso nuevo: agregar una extensión ahí y aplicarla en la UI
   `recordUsed()` la guardan los printers tras cada éxito), fallback
   `DEFAULT_MAC`. Los printers la consultan — ya no hay MAC quemada.
   Se edita en Mantenimiento → Configurar Dispositivo (campo + flags +
-  botón "Ver emparejadas" que lista `BluetoothAdapter.bondedDevices`
-  — requiere BLUETOOTH_CONNECT en runtime en Android 12+).
+  botón "Emparejadas" que lista `BluetoothAdapter.bondedDevices`
+  — requiere BLUETOOTH_CONNECT en runtime en Android 12+ — y botón
+  "Probar impresión" → `PrinterManager.printTestPage(context, mac, id)`
+  imprime página de prueba con la MAC del campo sin guardarla).
+  Ojo: las térmicas aceptan SPP inseguro — imprimen aunque NO estén
+  emparejadas a nivel de SO (`createInsecureRfcommSocket` fallback).
 
 ### Sesión
 

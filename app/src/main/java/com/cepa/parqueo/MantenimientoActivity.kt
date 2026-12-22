@@ -117,7 +117,11 @@ class MantenimientoActivity : DrawerActivity() {
                 is ModoCobroResult.Error -> {
                     Toast.makeText(this@MantenimientoActivity,
                         "⚠ Error al cargar modo de cobro: ${result.message}", Toast.LENGTH_SHORT).show()
+                    binding.switchModoCobro.setOnCheckedChangeListener(null)
                     binding.switchModoCobro.isChecked = false
+                    binding.switchModoCobro.setOnCheckedChangeListener { _, isChecked ->
+                        cambiarModoCobro(isChecked)
+                    }
                     actualizarTextoModoCobro(false, "Escalonado")
                 }
             }
@@ -263,8 +267,12 @@ class MantenimientoActivity : DrawerActivity() {
                     val usuarioModificacion = sharedPref.getString("nombre_completo", "Sistema")
                     val resultado = ParkingConfigHelper.guardarTiempoGracia(
                         this@MantenimientoActivity, idDispositivo, tiempoGracia, usuarioModificacion)
-                    binding.tvTiempoGraciaActual.text = "$tiempoGracia minutos"
-                    Toast.makeText(this@MantenimientoActivity, "✓ ${resultado.mensaje}", Toast.LENGTH_LONG).show()
+                    if (resultado.exitoso) {
+                        binding.tvTiempoGraciaActual.text = "$tiempoGracia minutos"
+                        Toast.makeText(this@MantenimientoActivity, "✓ ${resultado.mensaje}", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this@MantenimientoActivity, "✗ ${resultado.mensaje}", Toast.LENGTH_LONG).show()
+                    }
                     binding.btnGuardarTiempoGracia.isEnabled = true
                 }
             }
@@ -301,7 +309,7 @@ class MantenimientoActivity : DrawerActivity() {
 
         dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnBuscarImpresora)
             .setOnClickListener {
-                val emparejadas = obtenerImpresorasEmparejadas()
+                val emparejadas = obtenerImpresorasEmparejadas() ?: return@setOnClickListener
                 if (emparejadas.isEmpty()) {
                     Toast.makeText(this, "No hay dispositivos Bluetooth emparejados", Toast.LENGTH_LONG).show()
                 } else {
@@ -316,8 +324,23 @@ class MantenimientoActivity : DrawerActivity() {
                 }
             }
 
+        dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnProbarImpresora)
+            .setOnClickListener {
+                val mac = etMacImpresora.text.toString().trim().uppercase()
+                if (mac.isEmpty()) {
+                    Toast.makeText(this, "Ingrese o seleccione una MAC primero", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    com.cepa.parqueo.printer.PrinterManager.printTestPage(
+                        this@MantenimientoActivity, mac, dispositivoManager.obtenerIdDispositivo()
+                    )
+                }
+            }
+
         lifecycleScope.launch {
             etIdDispositivo.setText(dispositivoManager.obtenerIdDispositivo())
+            etNombreDispositivo.setText(dispositivoManager.obtenerNombreDispositivo())
             val idNumerico = dispositivoManager.obtenerIdNumerico()
             if (idNumerico > 0) etIdNumerico.setText(idNumerico.toString())
             val idEntry = dispositivoManager.obtenerIdEntryDevice()
@@ -364,7 +387,8 @@ class MantenimientoActivity : DrawerActivity() {
                 val macImpresora = etMacImpresora.text.toString().trim().uppercase()
 
                 getSharedPreferences("DeviceConfig", MODE_PRIVATE).edit().apply {
-                    putString("id_dispositivo", nuevoId); putInt("id_numerico", idNum)
+                    putString("id_dispositivo", nuevoId); putString("nombre_dispositivo", nombre)
+                    putInt("id_numerico", idNum)
                     putInt("id_entry_device", idEntry); putInt("id_exit_device", idExit)
                     putString("tipo_dispositivo", tipo)
                     putString("mac_impresora", macImpresora)
@@ -409,7 +433,7 @@ class MantenimientoActivity : DrawerActivity() {
      * Lista dispositivos Bluetooth emparejados: "Nombre\nMAC" → MAC.
      * En Android 12+ requiere BLUETOOTH_CONNECT en runtime.
      */
-    private fun obtenerImpresorasEmparejadas(): List<Pair<String, String>> {
+    private fun obtenerImpresorasEmparejadas(): List<Pair<String, String>>? {
         return try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
                 androidx.core.content.ContextCompat.checkSelfPermission(
@@ -419,11 +443,16 @@ class MantenimientoActivity : DrawerActivity() {
                 androidx.core.app.ActivityCompat.requestPermissions(
                     this, arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 9001
                 )
-                return emptyList()
+                Toast.makeText(this, "Conceda el permiso Bluetooth y toque de nuevo", Toast.LENGTH_LONG).show()
+                return null
+            }
+            val adapter = android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+            if (adapter == null || !adapter.isEnabled) {
+                Toast.makeText(this, "Bluetooth apagado o no disponible", Toast.LENGTH_LONG).show()
+                return null
             }
             @android.annotation.SuppressLint("MissingPermission")
-            val bonded = android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.bondedDevices
-                ?: return emptyList()
+            val bonded = adapter.bondedDevices
             bonded.sortedBy { it.name }.map { "${it.name}\n${it.address}" to it.address }
         } catch (e: SecurityException) {
             Toast.makeText(this, "Sin permiso Bluetooth", Toast.LENGTH_SHORT).show()
@@ -437,13 +466,17 @@ class MantenimientoActivity : DrawerActivity() {
      * Guarda solo las filas que cambiaron vía IOT_sp_ActualizarPermisoApp.
      */
     private fun mostrarDialogoPermisosRoles() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_permisos_roles, null)
-        val container = dialogView.findViewById<android.widget.LinearLayout>(R.id.containerPermisos)
-
-        // Asegura matriz fresca antes de editar
+        // Sincroniza la matriz primero y recién entonces construye el diálogo,
+        // para editar siempre los valores actuales de la BD.
         lifecycleScope.launch {
             com.cepa.parqueo.database.PermisosManager.sincronizar(this@MantenimientoActivity)
+            construirDialogoPermisosRoles()
         }
+    }
+
+    private fun construirDialogoPermisosRoles() {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_permisos_roles, null)
+        val container = dialogView.findViewById<android.widget.LinearLayout>(R.id.containerPermisos)
 
         data class Fila(
             val accion: String,
@@ -533,19 +566,19 @@ class MantenimientoActivity : DrawerActivity() {
         binding.etDbPassword.setText(sharedPref.getString("db_password", "Po\$2025#"))
     }
 
-    private fun guardarConfiguracion() {
+    private fun guardarConfiguracion(): Boolean {
         val serverIp = binding.etServerIp.text.toString().trim()
         val serverPort = binding.etServerPort.text.toString().trim()
         val databaseName = binding.etDatabaseName.text.toString().trim()
         val dbUsername = binding.etDbUsername.text.toString().trim()
 
-        if (serverIp.isEmpty()) { binding.tilServerIp.error = "Ingrese la IP"; return }
-        if (serverPort.isEmpty()) { binding.tilServerPort.error = "Ingrese el puerto"; return }
-        if (databaseName.isEmpty()) { binding.tilDatabaseName.error = "Ingrese la BD"; return }
-        if (dbUsername.isEmpty()) { binding.tilDbUsername.error = "Ingrese el usuario"; return }
-        if (!isValidIP(serverIp)) { binding.tilServerIp.error = "Formato de IP inválido"; return }
+        if (serverIp.isEmpty()) { binding.tilServerIp.error = "Ingrese la IP"; return false }
+        if (serverPort.isEmpty()) { binding.tilServerPort.error = "Ingrese el puerto"; return false }
+        if (databaseName.isEmpty()) { binding.tilDatabaseName.error = "Ingrese la BD"; return false }
+        if (dbUsername.isEmpty()) { binding.tilDbUsername.error = "Ingrese el usuario"; return false }
+        if (!isValidIP(serverIp)) { binding.tilServerIp.error = "Formato de IP inválido"; return false }
         val port = serverPort.toIntOrNull()
-        if (port == null || port < 1 || port > 65535) { binding.tilServerPort.error = "Puerto inválido"; return }
+        if (port == null || port < 1 || port > 65535) { binding.tilServerPort.error = "Puerto inválido"; return false }
 
         getSharedPreferences("ServerConfig", MODE_PRIVATE).edit().apply {
             putString("server_ip", serverIp); putString("server_port", serverPort)
@@ -553,6 +586,7 @@ class MantenimientoActivity : DrawerActivity() {
             putString("db_password", binding.etDbPassword.text.toString()); apply()
         }
         Toast.makeText(this, "✓ Configuración guardada", Toast.LENGTH_SHORT).show()
+        return true
     }
 
     private fun probarConexion() {
@@ -562,7 +596,7 @@ class MantenimientoActivity : DrawerActivity() {
         if (serverIp.isEmpty() || serverPort.isEmpty() || databaseName.isEmpty()) {
             Toast.makeText(this, "Complete todos los campos primero", Toast.LENGTH_SHORT).show(); return
         }
-        guardarConfiguracion()
+        if (!guardarConfiguracion()) return
         val progressDialog = AlertDialog.Builder(this)
             .setTitle("Probando Conexión")
             .setMessage("Conectando a $serverIp:$serverPort/$databaseName...")

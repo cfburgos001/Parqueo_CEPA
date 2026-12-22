@@ -30,6 +30,13 @@ object PrinterManager {
         }
     }
 
+    /** Toast seguro desde cualquier hilo (los prints corren en Dispatchers.IO). */
+    private fun toastOnMain(context: Context, msg: String, length: Int = Toast.LENGTH_LONG) {
+        android.os.Handler(context.mainLooper).post {
+            Toast.makeText(context, msg, length).show()
+        }
+    }
+
     fun printReceipt(context: Context, data: ReceiptData) {
         val fallbackText = buildReceiptText(data)
 
@@ -195,6 +202,69 @@ object PrinterManager {
     fun isBluetoothEnabled(): Boolean {
         val adapter = BluetoothAdapter.getDefaultAdapter()
         return adapter != null && adapter.isEnabled
+    }
+
+    /**
+     * Página de prueba pequeña para validar una MAC antes de guardarla
+     * (la recibe como parámetro — no usa la MAC configurada).
+     */
+    fun printTestPage(context: Context, mac: String, idDispositivo: String) {
+        try {
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+            if (adapter == null || !adapter.isEnabled) {
+                toastOnMain(context, "Bluetooth apagado o no disponible")
+                return
+            }
+            val device = try {
+                adapter.getRemoteDevice(mac)
+            } catch (e: Exception) {
+                toastOnMain(context, "MAC inválida: $mac")
+                return
+            }
+            adapter.cancelDiscovery()
+
+            val socket = try {
+                val s = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                s.connect()
+                s
+            } catch (e1: Exception) {
+                try {
+                    val s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                    s.connect()
+                    s
+                } catch (e2: Exception) {
+                    toastOnMain(context, "No se pudo conectar a $mac\n¿La impresora está encendida y emparejada?")
+                    return
+                }
+            }
+
+            val out = socket.outputStream
+            val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+            out.write(byteArrayOf(0x1B, 0x40)) // init
+            out.write(byteArrayOf(0x1B, 0x61, 0x01)) // centro
+            out.write(byteArrayOf(0x1B, 0x45, 0x01)) // negrita
+            out.write("PRUEBA DE IMPRESION\n".utf8())
+            out.write(byteArrayOf(0x1B, 0x45, 0x00))
+            out.write("============================\n".utf8())
+            out.write(byteArrayOf(0x1B, 0x61, 0x00)) // izquierda
+            out.write("DISPOSITIVO: $idDispositivo\n".utf8())
+            out.write("IMPRESORA:   $mac\n".utf8())
+            out.write("FECHA:       ${fmt.format(java.util.Date())}\n".utf8())
+            out.write(byteArrayOf(0x1B, 0x61, 0x01))
+            out.write("============================\n".utf8())
+            out.write(byteArrayOf(0x1B, 0x45, 0x01))
+            out.write("CONEXION OK\n".utf8())
+            out.write(byteArrayOf(0x1B, 0x45, 0x00))
+            out.write("\n\n".utf8())
+            out.write(byteArrayOf(0x1D, 0x56, 0x01)) // corte
+            out.flush()
+            socket.close()
+
+            toastOnMain(context, "✓ Prueba enviada a $mac", Toast.LENGTH_SHORT)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            toastOnMain(context, "Error de impresión: ${e.message}")
+        }
     }
 
     fun isPrinterPaired(context: Context): Boolean {

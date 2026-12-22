@@ -18,6 +18,7 @@ class DispositivoManager(private val context: Context) {
         private const val KEY_ID_BARRERA_ENTRADA  = "id_barrera_entrada"
         private const val KEY_ID_BARRERA_SALIDA   = "id_barrera_salida"
         private const val KEY_MAC_IMPRESORA       = "mac_impresora"
+        private const val KEY_NOMBRE_DISPOSITIVO  = "nombre_dispositivo"
 
         // Capacidades del dispositivo (flags de IOT_Dispositivos).
         // Default true: un sitio sin las columnas/SP nuevo se comporta como antes.
@@ -67,6 +68,11 @@ class DispositivoManager(private val context: Context) {
     fun obtenerTipoDispositivo(): String {
         val sharedPref = context.getSharedPreferences(PREFS_DEVICE, Context.MODE_PRIVATE)
         return sharedPref.getString("tipo_dispositivo", "MIXTO") ?: "MIXTO"
+    }
+
+    fun obtenerNombreDispositivo(): String {
+        val sharedPref = context.getSharedPreferences(PREFS_DEVICE, Context.MODE_PRIVATE)
+        return sharedPref.getString(KEY_NOMBRE_DISPOSITIVO, "") ?: ""
     }
 
     fun configurarIdNumerico(idNumerico: Int) {
@@ -233,6 +239,9 @@ class DispositivoManager(private val context: Context) {
                     // Tipo e ID numérico siempre vienen; los flags pueden no existir
                     // en sitios con el SP viejo → runCatching por columna.
                     rs.getString("TipoDispositivo")?.let { editor.putString("tipo_dispositivo", it) }
+                    runCatching {
+                        rs.getString("NombreDispositivo")?.let { editor.putString(KEY_NOMBRE_DISPOSITIVO, it) }
+                    }
                     runCatching { editor.putInt("id_numerico", rs.getInt("IdNumerico")) }
                     runCatching {
                         rs.getString("MacImpresora")?.let { editor.putString(KEY_MAC_IMPRESORA, it) }
