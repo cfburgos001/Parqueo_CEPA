@@ -115,6 +115,9 @@ object CierreTicketPrinter {
         out.write("--------------------------------\n".utf8())
 
         out.write("Vehiculos Cobrados: ${data.cantidadVehiculos}\n".utf8())
+        if (data.cantidadRecargas > 0) {
+            out.write("Recargas Tarjeta:  ${data.cantidadRecargas}  ->  $${String.format("%.2f", data.montoRecargas)}\n".utf8())
+        }
         out.write("\n".utf8())
 
         // Monto total en grande
@@ -188,6 +191,9 @@ object CierreTicketPrinter {
             appendLine("RESUMEN FINANCIERO")
             appendLine("--------------------------------")
             appendLine("Vehiculos Cobrados: ${data.cantidadVehiculos}")
+            if (data.cantidadRecargas > 0) {
+                appendLine("Recargas Tarjeta:  ${data.cantidadRecargas}  ->  $${String.format("%.2f", data.montoRecargas)}")
+            }
             appendLine()
             appendLine("TOTAL COBRADO")
             appendLine("$${String.format("%.2f", data.montoTotal)}")

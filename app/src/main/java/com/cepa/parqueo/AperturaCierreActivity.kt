@@ -226,7 +226,9 @@ class AperturaCierreActivity : DrawerActivity() {
                 montoTotal = cierre.montoTotal,
                 cantidadVehiculos = cierre.cantidadVehiculos,
                 vehiculosDentro = cierre.vehiculosDentro,
-                vehiculosDentroDetalle = cierre.vehiculosDentroDetalle
+                vehiculosDentroDetalle = cierre.vehiculosDentroDetalle,
+                cantidadRecargas = cierre.cantidadRecargas,
+                montoRecargas = cierre.montoRecargas
             )
 
             CierreTicketPrinter.printCierreTicket(this, ticketData)
@@ -312,7 +314,9 @@ class AperturaCierreActivity : DrawerActivity() {
                 montoTotal = reporte.montoTotal,
                 cantidadVehiculos = reporte.cantidadVehiculos,
                 vehiculosDentro = reporte.vehiculosDentro,
-                vehiculosDentroDetalle = reporte.vehiculosDentroDetalle
+                vehiculosDentroDetalle = reporte.vehiculosDentroDetalle,
+                cantidadRecargas = reporte.cantidadRecargas,
+                montoRecargas = reporte.montoRecargas
             )
 
             // Usar el printer específico para Reporte X
@@ -338,5 +342,8 @@ data class CierreTicketData(
     val montoTotal: Double,
     val cantidadVehiculos: Int,
     val vehiculosDentro: Int,
-    val vehiculosDentroDetalle: List<com.cepa.parqueo.database.VehiculoDentro>
+    val vehiculosDentroDetalle: List<com.cepa.parqueo.database.VehiculoDentro>,
+    // Recargas de tarjeta del turno (línea aparte del cobro de tickets)
+    val cantidadRecargas: Int = 0,
+    val montoRecargas: Double = 0.0
 )

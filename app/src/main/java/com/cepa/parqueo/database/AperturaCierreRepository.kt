@@ -120,13 +120,22 @@ class AperturaCierreRepository(private val context: Context) {
                         val vehiculosDentro = resultSet.getInt("VehiculosDentro")
                         val vehiculosDetalleJson = resultSet.getString("VehiculosDetalle") ?: "[]"
 
+                        // Recargas de tarjeta del turno (columnas nuevas del SP —
+                        // tolerante: si la BD del sitio no las tiene, quedan en 0)
+                        val cantidadRecargas = runCatching {
+                            resultSet.getInt("CantidadRecargas")
+                        }.getOrDefault(0)
+                        val montoRecargas = runCatching {
+                            resultSet.getBigDecimal("MontoRecargas")?.toDouble()
+                        }.getOrNull() ?: 0.0
+
                         // Parsear JSON de vehículos dentro
                         val vehiculosDentroLista = parseVehiculosDentro(vehiculosDetalleJson)
 
                         resultSet.close()
                         callableStatement.close()
 
-                        Log.d(TAG, "✓ Cierre registrado - ID: $id, Monto: $montoTotal")
+                        Log.d(TAG, "✓ Cierre registrado - ID: $id, Monto: $montoTotal, Recargas: $montoRecargas")
                         return@withContext CierreResult.Success(
                             mensaje = mensaje,
                             id = id,
@@ -135,7 +144,9 @@ class AperturaCierreRepository(private val context: Context) {
                             montoTotal = montoTotal,
                             cantidadVehiculos = cantidadVehiculos,
                             vehiculosDentro = vehiculosDentro,
-                            vehiculosDentroDetalle = vehiculosDentroLista
+                            vehiculosDentroDetalle = vehiculosDentroLista,
+                            cantidadRecargas = cantidadRecargas,
+                            montoRecargas = montoRecargas
                         )
                     } else {
                         resultSet.close()
@@ -198,12 +209,20 @@ class AperturaCierreRepository(private val context: Context) {
                         val vehiculosDentro = resultSet.getInt("VehiculosDentro")
                         val vehiculosDetalleJson = resultSet.getString("VehiculosDetalle") ?: "[]"
 
+                        // Recargas de tarjeta del turno (tolerante a BDs sin la columna)
+                        val cantidadRecargas = runCatching {
+                            resultSet.getInt("CantidadRecargas")
+                        }.getOrDefault(0)
+                        val montoRecargas = runCatching {
+                            resultSet.getBigDecimal("MontoRecargas")?.toDouble()
+                        }.getOrNull() ?: 0.0
+
                         val vehiculosDentroLista = parseVehiculosDentro(vehiculosDetalleJson)
 
                         resultSet.close()
                         callableStatement.close()
 
-                        Log.d(TAG, "✓ Reporte X generado - ID: $id, Monto: $montoTotal")
+                        Log.d(TAG, "✓ Reporte X generado - ID: $id, Monto: $montoTotal, Recargas: $montoRecargas")
                         return@withContext CierreResult.Success(
                             mensaje = mensaje,
                             id = id,
@@ -212,7 +231,9 @@ class AperturaCierreRepository(private val context: Context) {
                             montoTotal = montoTotal,
                             cantidadVehiculos = cantidadVehiculos,
                             vehiculosDentro = vehiculosDentro,
-                            vehiculosDentroDetalle = vehiculosDentroLista
+                            vehiculosDentroDetalle = vehiculosDentroLista,
+                            cantidadRecargas = cantidadRecargas,
+                            montoRecargas = montoRecargas
                         )
                     } else {
                         resultSet.close()
@@ -356,7 +377,10 @@ sealed class CierreResult {
         val montoTotal: Double,
         val cantidadVehiculos: Int,
         val vehiculosDentro: Int,
-        val vehiculosDentroDetalle: List<VehiculoDentro>
+        val vehiculosDentroDetalle: List<VehiculoDentro>,
+        // Recargas de tarjeta recargable del turno (0 si la BD no expone las columnas)
+        val cantidadRecargas: Int = 0,
+        val montoRecargas: Double = 0.0
     ) : CierreResult()
 
     data class Error(val message: String) : CierreResult()
